@@ -22,28 +22,39 @@
       position: absolute; inset: 0; width: 100%; height: 100%;
       object-fit: contain; pointer-events: none; will-change: transform, opacity;
       transform-origin: center center;
+      backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      outline: 1px solid transparent;
     }
     .fit-cover { object-fit: cover !important; }
     
     #pause-stage { position: absolute; inset: 0; display: none; overflow: hidden; touch-action: none; }
-    .pause-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; will-change: transform; }
+    .pause-img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; pointer-events: none; will-change: transform;
+      backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      outline: 1px solid transparent;
+    }
 
     #comic-stage {
       position: absolute; inset: 0; display: none;
       overflow: auto; -webkit-overflow-scrolling: touch;
       background: #000;
+      overscroll-behavior: contain;
     }
     #comic-container {
       display: flex; line-height: 0; font-size: 0;
       transform-origin: center center; will-change: transform;
+      backface-visibility: hidden; -webkit-backface-visibility: hidden;
     }
     .comic-vertical {
       flex-direction: column; width: 100%; min-height: 100%; align-items: center;
     }
     .comic-vertical img {
       width: 100%; height: auto; display: block;
-      margin: 0 0 -1px 0; padding: 0; pointer-events: none;
+      margin: 0; padding: 0; pointer-events: none;
       backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      outline: 1px solid transparent;
+      transform: translate3d(0, 0, 0);
     }
     .comic-ltr {
       flex-direction: row; height: 100%; width: max-content; align-items: center;
@@ -51,15 +62,12 @@
     .comic-rtl {
       flex-direction: row-reverse; height: 100%; width: max-content; align-items: center;
     }
-    .comic-ltr img {
+    .comic-ltr img, .comic-rtl img {
       height: 100vh; width: auto; display: block;
-      margin: 0 -1px 0 0; padding: 0; pointer-events: none;
+      margin: 0; padding: 0; pointer-events: none;
       backface-visibility: hidden; -webkit-backface-visibility: hidden;
-    }
-    .comic-rtl img {
-      height: 100vh; width: auto; display: block;
-      margin: 0 0 0 -1px; padding: 0; pointer-events: none;
-      backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      outline: 1px solid transparent;
+      transform: translate3d(0, 0, 0);
     }
     
     .top-bar {
@@ -174,7 +182,6 @@
       </div>
     </div>
   </div>
-
   <script>
     let photoList = [];
     let playList = [];
@@ -197,6 +204,7 @@
 
     let startTouches = [], startDist = 0, tapTimer = null, lastTapTime = 0, isDragging = false;
     let longPressTimer = null, isLongPressed = false;
+    let isPinching = false, pinchCooldownUntil = 0, rafScheduled = false;
 
     const elMediaArea = document.getElementById('media-area');
     const elEmpty = document.getElementById('empty-view');
@@ -220,6 +228,7 @@
       '漫畫：橫向 (左 → 右)',
       '漫畫：橫向 (右 → 左)'
     ];
+
     function setControlsVisible(visible) {
       showControls = visible;
       elTopBar.style.display = visible ? 'flex' : 'none';
@@ -248,7 +257,7 @@
       if (nextCrop) {
         targetImgs.forEach(img => {
           img.style.transition = 'transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1)';
-          img.style.transform = 'translate(0px, 0px) scale(1.25)';
+          img.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1.25, 1.25, 1)';
         });
         setTimeout(() => {
           isCropFill = true;
@@ -256,7 +265,7 @@
           applyFitClasses();
           targetImgs.forEach(img => {
             img.style.transition = 'none';
-            img.style.transform = 'translate(0px, 0px) scale(1)';
+            img.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
           });
           updateControlLabels();
         }, 240);
@@ -267,10 +276,10 @@
         updateControlLabels();
         targetImgs.forEach(img => {
           img.style.transition = 'none';
-          img.style.transform = 'translate(0px, 0px) scale(1.25)';
+          img.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1.25, 1.25, 1)';
           void img.offsetWidth;
           img.style.transition = 'transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1)';
-          img.style.transform = 'translate(0px, 0px) scale(1)';
+          img.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
         });
       }
     }
@@ -374,20 +383,17 @@
         }
       }
     }
+
     function resetComicState() {
-      comicScale = 1;
-      comicBaseScale = 1;
-      comicOffsetX = 0;
-      comicOffsetY = 0;
-      comicLastOffsetX = 0;
-      comicLastOffsetY = 0;
+      comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
       elComicContainer.style.transition = 'none';
-      elComicContainer.style.transform = 'translate(0px, 0px) scale(1)';
+      elComicContainer.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
       elComicStage.style.overflow = 'auto';
+      elComicStage.style.touchAction = 'auto';
     }
 
     function updateComicScrollProgress() {
-      if (viewMode === 0 || playList.length === 0) return;
+      if (viewMode === 0 || playList.length === 0 || comicScale > 1.02) return;
       const imgs = elComicContainer.querySelectorAll('img');
       if (imgs.length === 0) return;
 
@@ -419,7 +425,6 @@
     }
 
     elComicStage.addEventListener('scroll', updateComicScrollProgress, { passive: true });
-
     function enterComicView() {
       stopSlideshow();
       isPlaying = false;
@@ -484,11 +489,11 @@
       layerB.style.transition = 'none';
       layerA.src = playList[currentIndex];
       layerA.style.opacity = '1';
-      layerA.style.transform = 'translateX(0px) scale(1)';
+      layerA.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
       layerA.style.zIndex = '2';
 
       layerB.style.opacity = '0';
-      layerB.style.transform = 'translateX(0px) scale(1)';
+      layerB.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
       layerB.style.zIndex = '1';
 
       void layerA.offsetWidth;
@@ -508,9 +513,10 @@
       if (isPlaying && animMode === 2) {
         const dur = Math.max(1000, intervalSeconds * 1000);
         el.style.transition = `transform ${dur}ms linear`;
-        el.style.transform = 'translateX(0px) scale(1.12)';
+        el.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1.12, 1.12, 1)';
       }
     }
+
     function transitionToNext() {
       const nextIdx = (currentIndex + 1) % playList.length;
       const inLayer = isLayerAActive ? layerB : layerA;
@@ -524,10 +530,10 @@
 
       if (animMode === 1) {
         inLayer.style.opacity = '1';
-        inLayer.style.transform = `translateX(${w}px) scale(1)`;
+        inLayer.style.transform = `translate3d(${w}px, 0px, 0px) scale3d(1, 1, 1)`;
       } else {
         inLayer.style.opacity = '0';
-        inLayer.style.transform = 'translateX(0px) scale(1)';
+        inLayer.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
       }
 
       void inLayer.offsetWidth;
@@ -535,8 +541,8 @@
       if (animMode === 1) {
         inLayer.style.transition = 'transform 400ms ease-in-out';
         outLayer.style.transition = 'transform 400ms ease-in-out';
-        inLayer.style.transform = 'translateX(0px) scale(1)';
-        outLayer.style.transform = `translateX(${-w}px) scale(1)`;
+        inLayer.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
+        outLayer.style.transform = `translate3d(${-w}px, 0px, 0px) scale3d(1, 1, 1)`;
       } else {
         inLayer.style.transition = 'opacity 600ms ease-in-out';
         outLayer.style.transition = 'opacity 600ms ease-in-out';
@@ -585,13 +591,261 @@
       if (imgScale > 1) {
         pPrev.style.display = 'none';
         pNext.style.display = 'none';
-        pCurr.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${imgScale})`;
+        pCurr.style.transform = `translate3d(${Math.round(offsetX)}px, ${Math.round(offsetY)}px, 0px) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
       } else {
         pPrev.style.display = playList.length > 1 ? 'block' : 'none';
         pNext.style.display = playList.length > 1 ? 'block' : 'none';
-        pPrev.style.transform = `translateX(${dragOffsetX - w}px)`;
-        pCurr.style.transform = `translateX(${dragOffsetX}px) scale(1)`;
-        pNext.style.transform = `translateX(${dragOffsetX + w}px)`;
+        pPrev.style.transform = `translate3d(${Math.round(dragOffsetX - w)}px, 0px, 0px)`;
+        pCurr.style.transform = `translate3d(${Math.round(dragOffsetX)}px, 0px, 0px) scale3d(1, 1, 1)`;
+        pNext.style.transform = `translate3d(${Math.round(dragOffsetX + w)}px, 0px, 0px)`;
+      }
+    }
+
+    document.getElementById('interval-slider').addEventListener('input', (e) => {
+      intervalSeconds = parseInt(e.target.value, 10);
+      localStorage.setItem('ss_interval', intervalSeconds);
+      updateControlLabels();
+    });
+
+    function toggleRandom() { isRandom = !isRandom; localStorage.setItem('ss_random', isRandom); rebuildPlayList(); }
+    function toggleAnim() { animMode = (animMode + 1) % 3; localStorage.setItem('ss_anim', animMode); updateControlLabels(); }
+
+    function openListDialog() { renderDialogList(); document.getElementById('dialog-mask').style.display = 'flex'; }
+    function closeListDialog() { document.getElementById('dialog-mask').style.display = 'none'; }
+
+    function renderDialogList() {
+      const listEl = document.getElementById('photo-list');
+      document.getElementById('dialog-title').textContent = `管理相片 (${photoList.length})`;
+      document.getElementById('btn-clear').style.display = photoList.length > 0 ? 'inline-block' : 'none';
+      listEl.innerHTML = '';
+      if (photoList.length === 0) {
+        listEl.innerHTML = '<div style="color:#888;text-align:center;padding:20px 0;">尚未加入任何相片</div>';
+        return;
+      }
+      photoList.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `<input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleSelect(${idx}, this.checked)" /> <span class="item-name">${item.name}</span> <button class="btn-danger" onclick="removePhoto(${idx})">移除</button>`;
+        listEl.appendChild(row);
+      });
+    }
+
+    function toggleSelect(idx, checked) { photoList[idx].selected = checked; rebuildPlayList(); }
+    function removePhoto(idx) { URL.revokeObjectURL(photoList[idx].url); photoList.splice(idx, 1); rebuildPlayList(); renderDialogList(); }
+    function clearAllPhotos() { photoList.forEach(p => URL.revokeObjectURL(p.url)); photoList = []; rebuildPlayList(); renderDialogList(); }
+
+    function clampComicOffset(rawX, rawY, targetScale) {
+      if (targetScale <= 1.02) return { x: 0, y: 0 };
+      const maxX = (window.innerWidth * (targetScale - 1)) / 2;
+      const maxY = (window.innerHeight * (targetScale - 1)) / 2;
+      return {
+        x: Math.min(Math.max(rawX, -maxX), maxX),
+        y: Math.min(Math.max(rawY, -maxY), maxY)
+      };
+    }
+
+    function applyComicTransform(animate) {
+      if (animate) {
+        elComicContainer.style.transition = 'transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        elComicContainer.style.transform = `translate3d(${Math.round(comicOffsetX)}px, ${Math.round(comicOffsetY)}px, 0px) scale3d(${comicScale.toFixed(4)}, ${comicScale.toFixed(4)}, 1)`;
+        elComicStage.style.overflow = comicScale > 1.05 ? 'hidden' : 'auto';
+        elComicStage.style.touchAction = comicScale > 1.05 ? 'none' : 'auto';
+        return;
+      }
+      if (rafScheduled) return;
+      rafScheduled = true;
+      requestAnimationFrame(() => {
+        elComicContainer.style.transition = 'none';
+        elComicContainer.style.transform = `translate3d(${Math.round(comicOffsetX)}px, ${Math.round(comicOffsetY)}px, 0px) scale3d(${comicScale.toFixed(4)}, ${comicScale.toFixed(4)}, 1)`;
+        elComicStage.style.overflow = comicScale > 1.05 ? 'hidden' : 'auto';
+        elComicStage.style.touchAction = comicScale > 1.05 ? 'none' : 'auto';
+        rafScheduled = false;
+      });
+    }
+
+    elMediaArea.addEventListener('touchstart', (e) => {
+      startTouches = Array.from(e.touches);
+      isDragging = false;
+      isLongPressed = false;
+      clearTimeout(longPressTimer);
+
+      if (startTouches.length === 2) {
+        e.preventDefault();
+        isPinching = true;
+        if (viewMode !== 0) {
+    function enterComicView() {
+      stopSlideshow();
+      isPlaying = false;
+      resetComicState();
+      elStage.style.display = 'none';
+      elPauseStage.style.display = 'none';
+      elComicStage.style.display = 'block';
+      setKeepScreenOn(true);
+
+      elComicContainer.className = viewMode === 1 ? 'comic-vertical' : (viewMode === 2 ? 'comic-ltr' : 'comic-rtl');
+      elComicContainer.innerHTML = '';
+
+      playList.forEach((url) => {
+        const img = document.createElement('img');
+        img.src = url;
+        elComicContainer.appendChild(img);
+      });
+
+      const savedPos = localStorage.getItem(getComicStorageKey());
+      setTimeout(() => {
+        if (savedPos !== null) {
+          if (viewMode === 1) elComicStage.scrollTop = parseFloat(savedPos);
+          else elComicStage.scrollLeft = parseFloat(savedPos);
+        } else {
+          if (viewMode === 3) elComicStage.scrollLeft = elComicContainer.scrollWidth;
+          else { elComicStage.scrollLeft = 0; elComicStage.scrollTop = 0; }
+        }
+        updateComicScrollProgress();
+      }, 80);
+    }
+
+    function cycleViewMode() {
+      viewMode = (viewMode + 1) % 4;
+      localStorage.setItem('ss_view_mode', viewMode);
+      updateControlLabels();
+      if (playList.length > 0) {
+        if (viewMode === 0) {
+          elComicStage.style.display = 'none';
+          enterPauseView();
+        } else {
+          enterComicView();
+        }
+      }
+    }
+
+    function startSlideshow() {
+      stopSlideshow();
+      if (playList.length === 0 || viewMode !== 0) return;
+      isPlaying = true;
+      setControlsVisible(false);
+      elPauseStage.style.display = 'none';
+      elComicStage.style.display = 'none';
+      elStage.style.display = 'block';
+      setKeepScreenOn(true);
+
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+
+      isLayerAActive = true;
+      layerA.style.transition = 'none';
+      layerB.style.transition = 'none';
+      layerA.src = playList[currentIndex];
+      layerA.style.opacity = '1';
+      layerA.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
+      layerA.style.zIndex = '2';
+
+      layerB.style.opacity = '0';
+      layerB.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
+      layerB.style.zIndex = '1';
+
+      void layerA.offsetWidth;
+      triggerKenBurns(layerA);
+
+      playTimer = setInterval(() => {
+        if (isPlaying && playList.length > 1) transitionToNext();
+      }, intervalSeconds * 1000);
+    }
+
+    function stopSlideshow() {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      setKeepScreenOn(false);
+    }
+
+    function triggerKenBurns(el) {
+      if (isPlaying && animMode === 2) {
+        const dur = Math.max(1000, intervalSeconds * 1000);
+        el.style.transition = `transform ${dur}ms linear`;
+        el.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1.12, 1.12, 1)';
+      }
+    }
+
+    function transitionToNext() {
+      const nextIdx = (currentIndex + 1) % playList.length;
+      const inLayer = isLayerAActive ? layerB : layerA;
+      const outLayer = isLayerAActive ? layerA : layerB;
+      const w = window.innerWidth;
+
+      inLayer.style.transition = 'none';
+      inLayer.src = playList[nextIdx];
+      inLayer.style.zIndex = '2';
+      outLayer.style.zIndex = '1';
+
+      if (animMode === 1) {
+        inLayer.style.opacity = '1';
+        inLayer.style.transform = `translate3d(${w}px, 0px, 0px) scale3d(1, 1, 1)`;
+      } else {
+        inLayer.style.opacity = '0';
+        inLayer.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
+      }
+
+      void inLayer.offsetWidth;
+
+      if (animMode === 1) {
+        inLayer.style.transition = 'transform 400ms ease-in-out';
+        outLayer.style.transition = 'transform 400ms ease-in-out';
+        inLayer.style.transform = 'translate3d(0px, 0px, 0px) scale3d(1, 1, 1)';
+        outLayer.style.transform = `translate3d(${-w}px, 0px, 0px) scale3d(1, 1, 1)`;
+      } else {
+        inLayer.style.transition = 'opacity 600ms ease-in-out';
+        outLayer.style.transition = 'opacity 600ms ease-in-out';
+        inLayer.style.opacity = '1';
+        outLayer.style.opacity = '0';
+
+        if (animMode === 2) {
+          setTimeout(() => {
+            if (isPlaying) triggerKenBurns(inLayer);
+          }, 20);
+        }
+      }
+
+      currentIndex = nextIdx;
+      isLayerAActive = !isLayerAActive;
+    }
+
+    function enterPauseView() {
+      stopSlideshow();
+      isPlaying = false;
+      resetTransform();
+      elStage.style.display = 'none';
+      elPauseStage.style.display = 'block';
+      updatePauseImages();
+    }
+
+    function resetTransform() {
+      imgScale = 1; baseScale = 1; offsetX = 0; offsetY = 0; lastOffsetX = 0; lastOffsetY = 0; dragOffsetX = 0;
+      applyPauseTransform(false);
+    }
+
+    function updatePauseImages() {
+      const prevIdx = (currentIndex - 1 + playList.length) % playList.length;
+      const nextIdx = (currentIndex + 1) % playList.length;
+      pPrev.src = playList[prevIdx];
+      pCurr.src = playList[currentIndex];
+      pNext.src = playList[nextIdx];
+      applyPauseTransform(false);
+    }
+
+    function applyPauseTransform(animate) {
+      const w = window.innerWidth;
+      const trans = animate ? 'transform 200ms ease-out' : 'none';
+      [pPrev, pCurr, pNext].forEach(el => el.style.transition = trans);
+
+      if (imgScale > 1) {
+        pPrev.style.display = 'none';
+        pNext.style.display = 'none';
+        pCurr.style.transform = `translate3d(${Math.round(offsetX)}px, ${Math.round(offsetY)}px, 0px) scale3d(${imgScale.toFixed(4)}, ${imgScale.toFixed(4)}, 1)`;
+      } else {
+        pPrev.style.display = playList.length > 1 ? 'block' : 'none';
+        pNext.style.display = playList.length > 1 ? 'block' : 'none';
+        pPrev.style.transform = `translate3d(${Math.round(dragOffsetX - w)}px, 0px, 0px)`;
+        pCurr.style.transform = `translate3d(${Math.round(dragOffsetX)}px, 0px, 0px) scale3d(1, 1, 1)`;
+        pNext.style.transform = `translate3d(${Math.round(dragOffsetX + w)}px, 0px, 0px)`;
       }
     }
 
@@ -638,9 +892,22 @@
     }
 
     function applyComicTransform(animate) {
-      elComicContainer.style.transition = animate ? 'transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none';
-      elComicContainer.style.transform = `translate(${comicOffsetX}px, ${comicOffsetY}px) scale(${comicScale})`;
-      elComicStage.style.overflow = comicScale > 1.05 ? 'hidden' : 'auto';
+      if (animate) {
+        elComicContainer.style.transition = 'transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        elComicContainer.style.transform = `translate3d(${Math.round(comicOffsetX)}px, ${Math.round(comicOffsetY)}px, 0px) scale3d(${comicScale.toFixed(4)}, ${comicScale.toFixed(4)}, 1)`;
+        elComicStage.style.overflow = comicScale > 1.05 ? 'hidden' : 'auto';
+        elComicStage.style.touchAction = comicScale > 1.05 ? 'none' : 'auto';
+        return;
+      }
+      if (rafScheduled) return;
+      rafScheduled = true;
+      requestAnimationFrame(() => {
+        elComicContainer.style.transition = 'none';
+        elComicContainer.style.transform = `translate3d(${Math.round(comicOffsetX)}px, ${Math.round(comicOffsetY)}px, 0px) scale3d(${comicScale.toFixed(4)}, ${comicScale.toFixed(4)}, 1)`;
+        elComicStage.style.overflow = comicScale > 1.05 ? 'hidden' : 'auto';
+        elComicStage.style.touchAction = comicScale > 1.05 ? 'none' : 'auto';
+        rafScheduled = false;
+      });
     }
 
     elMediaArea.addEventListener('touchstart', (e) => {
@@ -650,41 +917,60 @@
       clearTimeout(longPressTimer);
 
       if (startTouches.length === 2) {
+        e.preventDefault();
+        isPinching = true;
+        if (viewMode !== 0) {
+          elComicStage.style.overflow = 'hidden';
+          elComicStage.style.touchAction = 'none';
+        }
         startDist = Math.hypot(
           startTouches[0].clientX - startTouches[1].clientX,
           startTouches[0].clientY - startTouches[1].clientY
         );
-      } else if (startTouches.length === 1 && playList.length > 0 && viewMode === 0) {
-        longPressTimer = setTimeout(() => {
-          if (!isDragging) {
-            isLongPressed = true;
-            if (navigator.vibrate) navigator.vibrate(30);
-            const nextShow = !showControls;
-            setControlsVisible(nextShow);
-            if (nextShow) enterPauseView();
-            else startSlideshow();
-          }
-        }, 600);
+      } else if (startTouches.length === 1) {
+        if (Date.now() < pinchCooldownUntil) {
+          e.preventDefault();
+          return;
+        }
+        if (playList.length > 0 && viewMode === 0) {
+          longPressTimer = setTimeout(() => {
+            if (!isDragging && !isPinching) {
+              isLongPressed = true;
+              if (navigator.vibrate) navigator.vibrate(30);
+              const nextShow = !showControls;
+              setControlsVisible(nextShow);
+              if (nextShow) enterPauseView();
+              else startSlideshow();
+            }
+          }, 600);
+        }
       }
-    }, { passive: true });
+    }, { passive: false });
 
     elMediaArea.addEventListener('touchmove', (e) => {
       const touches = Array.from(e.touches);
 
       if (viewMode !== 0) {
-        if (touches.length === 2 && startTouches.length === 2) {
+        if (isPinching || touches.length === 2) {
           e.preventDefault();
-          isDragging = true;
-          const currDist = Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
-          const newScale = Math.min(Math.max(comicBaseScale * (currDist / startDist), 1), 5);
-          comicScale = newScale;
-          const clamped = clampComicOffset(comicOffsetX, comicOffsetY, newScale);
-          comicOffsetX = clamped.x;
-          comicOffsetY = clamped.y;
-          applyComicTransform(false);
+          if (touches.length === 2 && startDist > 0) {
+            isDragging = true;
+            const currDist = Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+            const newScale = Math.min(Math.max(comicBaseScale * (currDist / startDist), 1), 5);
+            comicScale = newScale;
+            const clamped = clampComicOffset(comicOffsetX, comicOffsetY, newScale);
+            comicOffsetX = clamped.x;
+            comicOffsetY = clamped.y;
+            applyComicTransform(false);
+          }
           return;
         }
+
         if (touches.length === 1 && startTouches.length === 1) {
+          if (Date.now() < pinchCooldownUntil) {
+            e.preventDefault();
+            return;
+          }
           const dx = touches[0].clientX - startTouches[0].clientX;
           const dy = touches[0].clientY - startTouches[0].clientY;
           if (Math.abs(dx) > 8 || Math.abs(dy) > 8) isDragging = true;
@@ -701,7 +987,7 @@
       }
 
       e.preventDefault();
-      if (touches.length === 2 && startTouches.length === 2) {
+      if (touches.length === 2 && startDist > 0) {
         isDragging = true;
         clearTimeout(longPressTimer);
         if (isPlaying) return;
@@ -709,7 +995,8 @@
         imgScale = Math.min(Math.max(baseScale * (currDist / startDist), 1), 10);
         if (imgScale === 1) { offsetX = 0; offsetY = 0; }
         applyPauseTransform(false);
-      } else if (touches.length === 1 && startTouches.length === 1) {
+      } else if (touches.length === 1 && startTouches.length === 1 && !isPinching) {
+        if (Date.now() < pinchCooldownUntil) return;
         const dx = touches[0].clientX - startTouches[0].clientX;
         const dy = touches[0].clientY - startTouches[0].clientY;
         if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
@@ -727,14 +1014,92 @@
       clearTimeout(longPressTimer);
       if (playList.length === 0 || isLongPressed) return;
 
-      if (viewMode !== 0) {
-        if (comicScale > 1 && comicScale <= 1.05) {
-          comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
-          applyComicTransform(true);
+      if (isPinching && e.touches.length < 2) {
+        isPinching = false;
+        pinchCooldownUntil = Date.now() + 280;
+        if (viewMode !== 0) {
+          if (comicScale > 1 && comicScale <= 1.05) {
+            comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
+            applyComicTransform(true);
+          } else {
+            comicBaseScale = comicScale;
+            comicLastOffsetX = comicOffsetX;
+            comicLastOffsetY = comicOffsetY;
+          }
         } else {
-          comicBaseScale = comicScale;
-          comicLastOffsetX = comicOffsetX;
-          comicLastOffsetY = comicOffsetY;
+          baseScale = imgScale;
+          lastOffsetX = offsetX;
+          lastOffsetY = offsetY;
+          if (imgScale <= 1.05) resetTransform();
+        }
+        startTouches = Array.from(e.touches);
+        return;
+      }
+
+      if (e.touches.length === 0) {
+        if (Date.now() < pinchCooldownUntil) return;
+
+        if (viewMode !== 0) {
+          if (comicScale > 1 && comicScale <= 1.05) {
+            comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
+            applyComicTransform(true);
+          } else {
+            comicBaseScale = comicScale;
+            comicLastOffsetX = comicOffsetX;
+            comicLastOffsetY = comicOffsetY;
+          }
+
+          if (!isDragging && e.changedTouches.length === 1) {
+            const now = Date.now();
+            if (now - lastTapTime < 280) {
+              clearTimeout(tapTimer);
+              lastTapTime = 0;
+              if (comicScale > 1.05) {
+                comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
+              } else {
+                comicScale = 2.0; comicBaseScale = 2.0; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
+              }
+              applyComicTransform(true);
+            } else {
+              lastTapTime = now;
+              tapTimer = setTimeout(() => {
+                setControlsVisible(!showControls);
+              }, 280);
+            }
+          }
+          return;
+        }
+
+        if (!isPlaying) {
+          baseScale = imgScale;
+          if (imgScale > 1) {
+            lastOffsetX = offsetX;
+            lastOffsetY = offsetY;
+          } else if (isDragging) {
+            const w = window.innerWidth;
+            const threshold = w * 0.15;
+            if (dragOffsetX < -threshold) {
+              dragOffsetX = -w;
+              applyPauseTransform(true);
+              setTimeout(() => {
+                currentIndex = (currentIndex + 1) % playList.length;
+                dragOffsetX = 0;
+                updatePauseImages();
+              }, 200);
+            } else if (dragOffsetX > threshold) {
+              dragOffsetX = w;
+              applyPauseTransform(true);
+              setTimeout(() => {
+                currentIndex = (currentIndex - 1 + playList.length) % playList.length;
+                dragOffsetX = 0;
+                updatePauseImages();
+              }, 200);
+            } else {
+              dragOffsetX = 0;
+              applyPauseTransform(true);
+            }
+            return;
+          }
         }
 
         if (!isDragging && e.changedTouches.length === 1) {
@@ -742,66 +1107,14 @@
           if (now - lastTapTime < 280) {
             clearTimeout(tapTimer);
             lastTapTime = 0;
-            if (comicScale > 1.05) {
-              comicScale = 1; comicBaseScale = 1; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
-            } else {
-              comicScale = 2.0; comicBaseScale = 2.0; comicOffsetX = 0; comicOffsetY = 0; comicLastOffsetX = 0; comicLastOffsetY = 0;
-            }
-            applyComicTransform(true);
+            toggleFitWithAnim();
           } else {
             lastTapTime = now;
             tapTimer = setTimeout(() => {
-              setControlsVisible(!showControls);
+              if (isPlaying) enterPauseView();
+              else startSlideshow();
             }, 280);
           }
-        }
-        return;
-      }
-
-      if (!isPlaying) {
-        baseScale = imgScale;
-        if (imgScale > 1) {
-          lastOffsetX = offsetX;
-          lastOffsetY = offsetY;
-        } else if (isDragging) {
-          const w = window.innerWidth;
-          const threshold = w * 0.15;
-          if (dragOffsetX < -threshold) {
-            dragOffsetX = -w;
-            applyPauseTransform(true);
-            setTimeout(() => {
-              currentIndex = (currentIndex + 1) % playList.length;
-              dragOffsetX = 0;
-              updatePauseImages();
-            }, 200);
-          } else if (dragOffsetX > threshold) {
-            dragOffsetX = w;
-            applyPauseTransform(true);
-            setTimeout(() => {
-              currentIndex = (currentIndex - 1 + playList.length) % playList.length;
-              dragOffsetX = 0;
-              updatePauseImages();
-            }, 200);
-          } else {
-            dragOffsetX = 0;
-            applyPauseTransform(true);
-          }
-          return;
-        }
-      }
-
-      if (!isDragging && e.changedTouches.length === 1) {
-        const now = Date.now();
-        if (now - lastTapTime < 280) {
-          clearTimeout(tapTimer);
-          lastTapTime = 0;
-          toggleFitWithAnim();
-        } else {
-          lastTapTime = now;
-          tapTimer = setTimeout(() => {
-            if (isPlaying) enterPauseView();
-            else startSlideshow();
-          }, 280);
         }
       }
     });
